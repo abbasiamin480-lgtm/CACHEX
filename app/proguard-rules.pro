@@ -1,0 +1,2 @@
+-keep class ir.cachex.cleaner.shizuku.** { *; }
+-keepclassmembers class ir.cachex.cleaner.shizuku.** { *; }

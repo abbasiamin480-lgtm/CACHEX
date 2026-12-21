@@ -1,0 +1,46 @@
+# Gradle & Build Outputs
+.gradle/
+build/
+*/build/
+**/build/
+out/
+
+# Local & IDE Config
+local.properties
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+
+# Signing & Secrets
+*.jks
+*.keystore
+*.p12
+*.pem
+keystore.properties
+google-services.json
+
+# Android Artifacts
+*.apk
+*.ap_
+*.aab
+*.dex
+
+# Temp & OS Files
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Ensure Gradle Wrapper JAR stays tracked even if *.jar rules are added later
+!gradle/wrapper/gradle-wrapper.jar
