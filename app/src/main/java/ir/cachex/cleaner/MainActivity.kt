@@ -1,10 +1,15 @@
 package ir.cachex.cleaner
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -15,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -26,6 +32,7 @@ import ir.cachex.cleaner.ui.MainViewModel
 import ir.cachex.cleaner.ui.screens.DashboardScreen
 import ir.cachex.cleaner.ui.screens.SplashWaitingScreen
 import ir.cachex.cleaner.ui.theme.CacheXTheme
+import ir.cachex.cleaner.ui.util.openAccessibilitySettings
 import ir.cachex.cleaner.ui.util.openAppSettings
 import ir.cachex.cleaner.ui.util.openShizukuAppOrDownload
 import ir.cachex.cleaner.ui.util.openUsageAccessSettings
@@ -70,6 +77,13 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
             }
 
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) {
+                // Proceed with auto-clean regardless of notification permission decision.
+                viewModel.clearAllCaches()
+            }
+
             var lastOpenedSettingsPackage by remember { mutableStateOf<String?>(null) }
             val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -105,14 +119,31 @@ class MainActivity : ComponentActivity() {
                         DashboardScreen(
                             uiState = uiState,
                             onOpenUsageAccess = { openUsageAccessSettings(this@MainActivity) },
+                            onOpenAccessibilityHelp = viewModel::openAccessibilityHelp,
+                            onOpenAccessibilitySettings = { openAccessibilitySettings(this@MainActivity) },
+                            onOpenCacheXAppInfo = { openAppSettings(this@MainActivity, packageName) },
+                            onOpenShizukuOptions = viewModel::openShizukuOptionSheet,
                             onShizukuChipClick = {
                                 if (uiState.shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
                                     viewModel.requestShizukuPermission()
-                                } else if (!uiState.shizukuStatus.isReady) {
-                                    openShizukuAppOrDownload(this@MainActivity)
+                                } else {
+                                    viewModel.openShizukuOptionSheet()
                                 }
                             },
-                            onClearAllClick = viewModel::clearAllCaches,
+                            onClearAllClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    uiState.hasAccessibilityAccess &&
+                                    !uiState.shizukuStatus.isReady &&
+                                    ContextCompat.checkSelfPermission(
+                                        this@MainActivity,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    viewModel.clearAllCaches()
+                                }
+                            },
                             onRescanClick = viewModel::rescanApps,
                             onSearchQueryChange = viewModel::updateSearchQuery,
                             onFilterChange = viewModel::updateFilter,
@@ -125,7 +156,9 @@ class MainActivity : ComponentActivity() {
                             onToggleWhitelist = viewModel::toggleWhitelist,
                             onCancelBatchClear = viewModel::cancelBatchClear,
                             onDismissBatchResult = viewModel::dismissBatchResult,
-                            onDismissShizukuGuide = viewModel::dismissShizukuGuide,
+                            onDismissCleaningGuide = viewModel::dismissCleaningGuide,
+                            onDismissAccessibilityHelp = viewModel::dismissAccessibilityHelp,
+                            onDismissShizukuOptions = viewModel::dismissShizukuOptionSheet,
                             onRequestShizukuPermission = viewModel::requestShizukuPermission,
                             onOpenShizukuApp = { openShizukuAppOrDownload(this@MainActivity) },
                             onOpenPackageSettingsByName = { pkg ->

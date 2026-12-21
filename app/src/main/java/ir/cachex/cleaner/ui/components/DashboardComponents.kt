@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Close
@@ -63,9 +64,11 @@ import ir.cachex.cleaner.ui.util.formatStorageSize
 @Composable
 fun PermissionStatusRow(
     hasUsageAccess: Boolean,
+    hasAccessibilityAccess: Boolean,
     shizukuStatus: ShizukuStatus,
     themeMode: ThemeMode,
     onUsageAccessClick: () -> Unit,
+    onAccessibilityClick: () -> Unit,
     onShizukuChipClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -77,65 +80,91 @@ fun PermissionStatusRow(
     val successColor = if (isDark) CacheXColors.SuccessDark else CacheXColors.SuccessLight
     val warningColor = if (isDark) CacheXColors.WarningDark else CacheXColors.WarningLight
 
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier.fillMaxWidth()
     ) {
-        AssistChip(
-            onClick = onUsageAccessClick,
-            label = {
-                Text(
-                    text = if (hasUsageAccess) "آمار مصرف: فعال" else "نیاز به دسترسی آمار",
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = if (hasUsageAccess) Icons.Outlined.CheckCircle else Icons.Outlined.WarningAmber,
-                    contentDescription = null,
-                    tint = if (hasUsageAccess) successColor else warningColor,
-                    modifier = Modifier.size(16.dp)
-                )
-            },
-            colors = AssistChipDefaults.assistChipColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            ),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.weight(1f)
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            AssistChip(
+                onClick = onUsageAccessClick,
+                label = {
+                    Text(
+                        text = if (hasUsageAccess) "آمار مصرف: فعال" else "نیاز به دسترسی آمار",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (hasUsageAccess) Icons.Outlined.CheckCircle else Icons.Outlined.WarningAmber,
+                        contentDescription = null,
+                        tint = if (hasUsageAccess) successColor else warningColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                colors = AssistChipDefaults.assistChipColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
+            )
 
-        val shizukuLabel = when (shizukuStatus) {
-            ShizukuStatus.READY_ROOT -> "Shizuku: آماده (Root)"
-            ShizukuStatus.READY_SHELL -> "Shizuku: آماده"
-            ShizukuStatus.PERMISSION_REQUIRED -> "Shizuku: نیاز به مجوز"
-            ShizukuStatus.NOT_RUNNING -> "Shizuku: غیرفعال"
-            ShizukuStatus.NOT_INSTALLED -> "Shizuku: نصب نیست"
+            AssistChip(
+                onClick = onAccessibilityClick,
+                label = {
+                    Text(
+                        text = if (hasAccessibilityAccess) "پاک‌سازی خودکار: فعال" else "فعال‌سازی سرویس خودکار",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (hasAccessibilityAccess) Icons.Outlined.AccessibilityNew else Icons.Outlined.WarningAmber,
+                        contentDescription = null,
+                        tint = if (hasAccessibilityAccess) successColor else warningColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                colors = AssistChipDefaults.assistChipColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
+            )
         }
 
-        AssistChip(
-            onClick = onShizukuChipClick,
-            label = {
-                Text(
-                    text = shizukuLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = if (shizukuStatus.isReady) Icons.Outlined.Terminal else Icons.Outlined.ErrorOutline,
-                    contentDescription = null,
-                    tint = if (shizukuStatus.isReady) successColor else warningColor,
-                    modifier = Modifier.size(16.dp)
-                )
-            },
-            colors = AssistChipDefaults.assistChipColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            ),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.weight(1f)
-        )
+        if (shizukuStatus.isReady) {
+            AssistChip(
+                onClick = onShizukuChipClick,
+                label = {
+                    Text(
+                        text = if (shizukuStatus == ShizukuStatus.READY_ROOT) {
+                            "حالت سریع Shizuku: آماده (Root)"
+                        } else {
+                            "حالت سریع Shizuku: آماده (Shell)"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Terminal,
+                        contentDescription = null,
+                        tint = successColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                colors = AssistChipDefaults.assistChipColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                shape = RoundedCornerShape(12.dp)
+            )
+        }
     }
 }
 
@@ -454,7 +483,11 @@ fun BatchClearProgressDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "آزاد شده: ${formatStorageSize(progress.freedSoFarBytes)}",
+                        text = if (progress.isAccessibilityMode) {
+                            "حالت خودکار دسترس‌پذیری"
+                        } else {
+                            "آزاد شده: ${formatStorageSize(progress.freedSoFarBytes)}"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
@@ -513,6 +546,166 @@ fun BatchClearResultDialog(
             }
         }
     )
+}
+
+@Composable
+fun AccessibilityHelpDialog(
+    hasAccessibilityAccess: Boolean,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenCacheXAppInfo: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (hasAccessibilityAccess) {
+                    "سرویس پاک‌سازی خودکار فعال است"
+                } else {
+                    "فعال‌سازی پاک‌سازی خودکار کش"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "بدون نیاز به روت یا Shizuku، می‌توانید در تنظیمات دسترس‌پذیری گزینه «پاک‌سازی خودکار کش (کش‌ایکس)» را فعال کنید تا کش برنامه‌ها با یک لمس پاک شود (هرگز دیتای برنامه‌ها حذف نمی‌شود).",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(12.dp)
+                    ) {
+                        Text(
+                            text = "نکته مهم در اندروید ۱۳ و جدیدتر:",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "اگر دکمه دسترس‌پذیری خاکستری (غیرفعال) بود، ابتدا «اطلاعات برنامه کش‌ایکس» را باز کنید، منوی سه‌نقطه (⋮) بالا را بزنید و «اجازه به تنظیمات محدودشده» (Allow restricted settings) را تایید کنید.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onDismiss()
+                    onOpenAccessibilitySettings()
+                }
+            ) {
+                Text("تنظیمات دسترس‌پذیری")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onOpenCacheXAppInfo()
+                }
+            ) {
+                Text("اطلاعات برنامه کش‌ایکس")
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CleaningSetupBottomSheet(
+    targetPackageName: String,
+    onOpenAccessibilityHelp: () -> Unit,
+    onOpenShizukuSetup: () -> Unit,
+    onOpenAppSettings: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Text(
+                text = "انتخاب روش پاک‌سازی خودکار کش",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "برای پاک‌سازی خودکار کش بدون حذف اطلاعات، سرویس دسترس‌پذیری داخلی (پیشنهادی، بدون نیاز به روت و Shizuku) را فعال کنید یا از روش اختیاری Shizuku استفاده نمایید.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Button(
+                onClick = {
+                    onDismiss()
+                    onOpenAccessibilityHelp()
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AccessibilityNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("فعال‌سازی سرویس خودکار (پیشنهادی)")
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedButton(
+                onClick = {
+                    onDismiss()
+                    onOpenShizukuSetup()
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Terminal,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("تنظیم Shizuku (اختیاری)")
+            }
+
+            if (targetPackageName.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                TextButton(
+                    onClick = {
+                        onOpenAppSettings(targetPackageName)
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("باز کردن تنظیمات برنامه (پاک‌سازی دستی)")
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

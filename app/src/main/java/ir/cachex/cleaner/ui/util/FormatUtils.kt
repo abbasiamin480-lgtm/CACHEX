@@ -53,6 +53,15 @@ fun openUsageAccessSettings(context: Context) {
     }
 }
 
+fun openAccessibilitySettings(context: Context) {
+    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching {
+        context.startActivity(intent)
+    }
+}
+
 fun openShizukuAppOrDownload(context: Context) {
     val launchIntent = context.packageManager.getLaunchIntentForPackage(ShizukuCacheCleaner.SHIZUKU_PACKAGE)
     if (launchIntent != null) {

@@ -3,6 +3,10 @@ package ir.cachex.cleaner.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import ir.cachex.cleaner.accessibility.AccessibilityCleanController
+import ir.cachex.cleaner.accessibility.AccessibilityCleanResult
+import ir.cachex.cleaner.accessibility.CacheCleanerAccessibilityService
+import ir.cachex.cleaner.accessibility.CleanTarget
 import ir.cachex.cleaner.data.model.AppFilter
 import ir.cachex.cleaner.data.model.AppSort
 import ir.cachex.cleaner.data.model.AppStorageInfo
@@ -31,7 +35,8 @@ data class BatchClearProgress(
     val processedCount: Int,
     val totalCount: Int,
     val freedSoFarBytes: Long,
-    val isCancelling: Boolean = false
+    val isCancelling: Boolean = false,
+    val isAccessibilityMode: Boolean = false
 )
 
 data class BatchClearSummary(
@@ -46,6 +51,7 @@ data class MainUiState(
     val showSplashOverlay: Boolean = true,
     val splashStatusMessage: String = "در حال بررسی دسترسی‌ها...",
     val hasUsageAccess: Boolean = false,
+    val hasAccessibilityAccess: Boolean = false,
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_RUNNING,
     val supportsCacheOnly: Boolean? = null,
     val deviceStorage: DeviceStorageSummary = DeviceStorageSummary(),
@@ -63,7 +69,9 @@ data class MainUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val batchClearProgress: BatchClearProgress? = null,
     val batchClearSummary: BatchClearSummary? = null,
-    val shizukuGuidePackage: String? = null,
+    val cleaningGuidePackage: String? = null,
+    val showAccessibilityHelpDialog: Boolean = false,
+    val showShizukuOptionSheet: Boolean = false,
     val snackbarMessage: String? = null
 )
 
@@ -80,11 +88,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var batchClearJob: Job? = null
 
     init {
-        observePreferencesAndShizuku()
+        observePreferencesAndServices()
         initializeStartup()
     }
 
-    private fun observePreferencesAndShizuku() {
+    private fun observePreferencesAndServices() {
         viewModelScope.launch {
             preferencesRepository.themeMode.collectLatest { mode ->
                 _uiState.update { it.copy(themeMode = mode) }
@@ -118,6 +126,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(supportsCacheOnly = supported) }
             }
         }
+
+        viewModelScope.launch {
+            AccessibilityCleanController.state.collectLatest { accessState ->
+                if (accessState.isRunning) {
+                    _uiState.update { current ->
+                        current.copy(
+                            batchClearProgress = BatchClearProgress(
+                                currentAppName = accessState.currentAppName,
+                                processedCount = accessState.processedCount,
+                                totalCount = accessState.totalCount,
+                                freedSoFarBytes = 0L,
+                                isCancelling = accessState.isCancelling,
+                                isAccessibilityMode = true
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            AccessibilityCleanController.results.collect { result ->
+                handleAccessibilityCleanResult(result)
+            }
+        }
     }
 
     private fun initializeStartup() {
@@ -126,6 +159,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val initialWhitelist = preferencesRepository.whitelistedPackages.first()
             val initialTheme = preferencesRepository.themeMode.first()
             val usageGranted = storageRepository.hasUsageStatsPermission()
+            val accessibilityEnabled = CacheCleanerAccessibilityService.isEnabled(getApplication())
             val storageSummary = storageRepository.getDeviceStorageSummary()
             cacheCleaner.refreshStatus()
 
@@ -135,6 +169,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     themeMode = initialTheme,
                     whitelistedPackages = initialWhitelist,
                     hasUsageAccess = usageGranted,
+                    hasAccessibilityAccess = accessibilityEnabled,
                     deviceStorage = storageSummary,
                     splashStatusMessage = if (usageGranted) {
                         "در حال اسکن حافظه برنامه‌ها..."
@@ -144,7 +179,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
-            // Perform initial scan while showing the splash waiting screen ("صفحه انتظار اول برنامه")
             runScanInternal(initialWhitelist)
 
             val elapsed = System.currentTimeMillis() - startTimeMs
@@ -159,12 +193,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onResumeRefresh() {
         val prevUsage = _uiState.value.hasUsageAccess
         val nowUsage = storageRepository.hasUsageStatsPermission()
+        val nowAccessibility = CacheCleanerAccessibilityService.isEnabled(getApplication())
         val storageSummary = storageRepository.getDeviceStorageSummary()
         cacheCleaner.refreshStatus()
 
         _uiState.update {
             it.copy(
                 hasUsageAccess = nowUsage,
+                hasAccessibilityAccess = nowAccessibility,
                 deviceStorage = storageSummary
             )
         }
@@ -183,11 +219,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun runScanInternal(whitelist: Set<String>) {
         val usageGranted = storageRepository.hasUsageStatsPermission()
+        val accessibilityEnabled = CacheCleanerAccessibilityService.isEnabled(getApplication())
         val storageSummary = storageRepository.getDeviceStorageSummary()
 
         _uiState.update {
             it.copy(
                 hasUsageAccess = usageGranted,
+                hasAccessibilityAccess = accessibilityEnabled,
                 deviceStorage = storageSummary,
                 isScanning = true,
                 scanProgress = 0,
@@ -243,37 +281,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (app.isClearing || _uiState.value.batchClearProgress != null) return
 
         viewModelScope.launch {
-            if (!_uiState.value.shizukuStatus.isReady) {
-                _uiState.update { it.copy(shizukuGuidePackage = app.packageName) }
+            // 1. Prefer silent Shizuku mode if user already configured it.
+            if (_uiState.value.shizukuStatus.isReady) {
+                clearSingleAppWithShizuku(app)
                 return@launch
             }
 
-            setAppClearing(app.packageName, true)
-            val beforeCache = app.cacheBytes
-            val result = cacheCleaner.clearAppCache(app.packageName)
-            val refreshed = refreshSingleAppSuspend(app.packageName)
-            setAppClearing(app.packageName, false)
+            // 2. Otherwise use built-in AccessibilityService automatic cleaner (no root/Shizuku needed).
+            if (CacheCleanerAccessibilityService.isEnabled(getApplication()) &&
+                AccessibilityCleanController.isServiceAttached()
+            ) {
+                val started = AccessibilityCleanController.startCleaning(
+                    listOf(
+                        CleanTarget(
+                            packageName = app.packageName,
+                            appName = app.appName,
+                            beforeCacheBytes = app.cacheBytes
+                        )
+                    )
+                )
+                if (started) return@launch
+            }
 
-            when (result) {
-                is ClearCacheResult.Success -> {
-                    val afterCache = refreshed?.cacheBytes ?: 0L
-                    val freed = maxOf(0L, beforeCache - afterCache)
-                    val msg = if (freed > 0L) {
-                        "کش ${app.appName} پاک شد (${formatStorageSize(freed)} آزاد شد)"
-                    } else {
-                        "کش ${app.appName} پاک‌سازی شد"
-                    }
-                    _uiState.update { it.copy(snackbarMessage = msg) }
+            // 3. Neither is ready: guide user with Accessibility as primary recommended 1-tap option.
+            _uiState.update { it.copy(cleaningGuidePackage = app.packageName) }
+        }
+    }
+
+    private suspend fun clearSingleAppWithShizuku(app: AppStorageInfo) {
+        setAppClearing(app.packageName, true)
+        val beforeCache = app.cacheBytes
+        val result = cacheCleaner.clearAppCache(app.packageName)
+        val refreshed = refreshSingleAppSuspend(app.packageName)
+        setAppClearing(app.packageName, false)
+
+        when (result) {
+            is ClearCacheResult.Success -> {
+                val afterCache = refreshed?.cacheBytes ?: 0L
+                val freed = maxOf(0L, beforeCache - afterCache)
+                val msg = if (freed > 0L) {
+                    "کش ${app.appName} پاک شد (${formatStorageSize(freed)} آزاد شد)"
+                } else {
+                    "کش ${app.appName} پاک‌سازی شد"
                 }
-                is ClearCacheResult.ShizukuUnavailable -> {
-                    _uiState.update { it.copy(shizukuGuidePackage = app.packageName) }
+                _uiState.update { it.copy(snackbarMessage = msg) }
+            }
+            is ClearCacheResult.ShizukuUnavailable -> {
+                if (CacheCleanerAccessibilityService.isEnabled(getApplication()) &&
+                    AccessibilityCleanController.isServiceAttached()
+                ) {
+                    AccessibilityCleanController.startCleaning(
+                        listOf(CleanTarget(app.packageName, app.appName, app.cacheBytes))
+                    )
+                } else {
+                    _uiState.update { it.copy(cleaningGuidePackage = app.packageName) }
                 }
-                is ClearCacheResult.UnsupportedDevice -> {
-                    _uiState.update { it.copy(snackbarMessage = result.reason) }
-                }
-                is ClearCacheResult.Failed -> {
-                    _uiState.update { it.copy(snackbarMessage = result.message) }
-                }
+            }
+            is ClearCacheResult.UnsupportedDevice -> {
+                _uiState.update { it.copy(snackbarMessage = result.reason) }
+            }
+            is ClearCacheResult.Failed -> {
+                _uiState.update { it.copy(snackbarMessage = result.message) }
             }
         }
     }
@@ -281,12 +349,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearAllCaches() {
         if (_uiState.value.batchClearProgress != null || _uiState.value.isScanning) return
 
-        if (!_uiState.value.shizukuStatus.isReady) {
-            _uiState.update { it.copy(shizukuGuidePackage = "") }
-            return
-        }
+        val candidates = _uiState.value.allApps
+            .filter { !it.isWhitelisted && it.cacheBytes > 0L }
+            .sortedByDescending { it.cacheBytes }
 
-        val candidates = _uiState.value.allApps.filter { !it.isWhitelisted && it.cacheBytes > 0L }
         if (candidates.isEmpty()) {
             _uiState.update {
                 it.copy(snackbarMessage = "کش قابل پاک‌سازی (خارج از لیست سفید) یافت نشد.")
@@ -294,16 +360,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        // 1. If Shizuku is active & granted, run silent Shizuku batch cleaning.
+        if (_uiState.value.shizukuStatus.isReady) {
+            runShizukuBatchClear(candidates)
+            return
+        }
+
+        // 2. Primary rootless/Shizuku-free path: AccessibilityService automatic queue.
+        if (CacheCleanerAccessibilityService.isEnabled(getApplication()) &&
+            AccessibilityCleanController.isServiceAttached()
+        ) {
+            val targets = candidates.map {
+                CleanTarget(
+                    packageName = it.packageName,
+                    appName = it.appName,
+                    beforeCacheBytes = it.cacheBytes
+                )
+            }
+            AccessibilityCleanController.startCleaning(targets)
+            return
+        }
+
+        // 3. Neither ready -> show Cleaning Setup sheet recommending Accessibility.
+        _uiState.update { it.copy(cleaningGuidePackage = "") }
+    }
+
+    private fun runShizukuBatchClear(candidates: List<AppStorageInfo>) {
         batchClearJob = viewModelScope.launch {
             val connected = cacheCleaner.ensureConnected()
             if (!connected) {
-                _uiState.update { it.copy(shizukuGuidePackage = "") }
+                if (CacheCleanerAccessibilityService.isEnabled(getApplication()) &&
+                    AccessibilityCleanController.isServiceAttached()
+                ) {
+                    AccessibilityCleanController.startCleaning(
+                        candidates.map { CleanTarget(it.packageName, it.appName, it.cacheBytes) }
+                    )
+                } else {
+                    _uiState.update { it.copy(cleaningGuidePackage = "") }
+                }
                 return@launch
             }
 
             val supportsCacheOnly = _uiState.value.supportsCacheOnly == true
             if (!supportsCacheOnly) {
-                // If `--cache-only` isn't supported, we can safely call `pm trim-caches` ONLY if whitelist is empty.
                 if (_uiState.value.whitelistedPackages.isEmpty()) {
                     _uiState.update {
                         it.copy(
@@ -419,21 +518,80 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun handleAccessibilityCleanResult(result: AccessibilityCleanResult) {
+        val targetMap = result.targets.associateBy { it.packageName }
+        var totalFreed = 0L
+
+        for (pkg in result.attemptedPackages) {
+            val before = targetMap[pkg]?.beforeCacheBytes ?: 0L
+            val updated = refreshSingleAppSuspend(pkg)
+            val after = updated?.cacheBytes ?: 0L
+            totalFreed += maxOf(0L, before - after)
+        }
+
+        if (result.targets.size == 1) {
+            val appName = result.targets.first().appName
+            val msg = when {
+                result.wasCancelled -> "پاک‌سازی $appName لغو شد."
+                totalFreed > 0L -> "کش $appName پاک شد (${formatStorageSize(totalFreed)} آزاد شد)"
+                else -> "پاک‌سازی کش $appName انجام شد"
+            }
+            _uiState.update {
+                it.copy(
+                    batchClearProgress = null,
+                    snackbarMessage = msg
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    batchClearProgress = null,
+                    batchClearSummary = BatchClearSummary(
+                        freedBytes = totalFreed,
+                        clearedAppsCount = result.clickedClearCount,
+                        failedAppsCount = maxOf(0, result.attemptedPackages.size - result.clickedClearCount),
+                        wasCancelled = result.wasCancelled
+                    )
+                )
+            }
+        }
+    }
+
     fun cancelBatchClear() {
         _uiState.update { state ->
             state.copy(
                 batchClearProgress = state.batchClearProgress?.copy(isCancelling = true)
             )
         }
-        batchClearJob?.cancel()
+        if (AccessibilityCleanController.state.value.isRunning) {
+            AccessibilityCleanController.cancel()
+        } else {
+            batchClearJob?.cancel()
+        }
     }
 
     fun dismissBatchResult() {
         _uiState.update { it.copy(batchClearSummary = null) }
     }
 
-    fun dismissShizukuGuide() {
-        _uiState.update { it.copy(shizukuGuidePackage = null) }
+    fun dismissCleaningGuide() {
+        _uiState.update { it.copy(cleaningGuidePackage = null) }
+    }
+
+    fun openAccessibilityHelp() {
+        _uiState.update { it.copy(showAccessibilityHelpDialog = true) }
+    }
+
+    fun dismissAccessibilityHelp() {
+        _uiState.update { it.copy(showAccessibilityHelpDialog = false) }
+    }
+
+    fun openShizukuOptionSheet() {
+        _uiState.update { it.copy(showShizukuOptionSheet = true) }
+    }
+
+    fun dismissShizukuOptionSheet() {
+        _uiState.update { it.copy(showShizukuOptionSheet = false) }
     }
 
     fun requestShizukuPermission() {

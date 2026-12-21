@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
@@ -42,9 +43,11 @@ import ir.cachex.cleaner.data.model.AppSort
 import ir.cachex.cleaner.data.model.AppStorageInfo
 import ir.cachex.cleaner.data.model.ThemeMode
 import ir.cachex.cleaner.ui.MainUiState
+import ir.cachex.cleaner.ui.components.AccessibilityHelpDialog
 import ir.cachex.cleaner.ui.components.AppStorageCard
 import ir.cachex.cleaner.ui.components.BatchClearProgressDialog
 import ir.cachex.cleaner.ui.components.BatchClearResultDialog
+import ir.cachex.cleaner.ui.components.CleaningSetupBottomSheet
 import ir.cachex.cleaner.ui.components.PermissionStatusRow
 import ir.cachex.cleaner.ui.components.SearchFilterSortSection
 import ir.cachex.cleaner.ui.components.ShizukuGuideBottomSheet
@@ -55,6 +58,10 @@ import ir.cachex.cleaner.ui.components.StorageSummaryCard
 fun DashboardScreen(
     uiState: MainUiState,
     onOpenUsageAccess: () -> Unit,
+    onOpenAccessibilityHelp: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenCacheXAppInfo: () -> Unit,
+    onOpenShizukuOptions: () -> Unit,
     onShizukuChipClick: () -> Unit,
     onClearAllClick: () -> Unit,
     onRescanClick: () -> Unit,
@@ -66,7 +73,9 @@ fun DashboardScreen(
     onToggleWhitelist: (String) -> Unit,
     onCancelBatchClear: () -> Unit,
     onDismissBatchResult: () -> Unit,
-    onDismissShizukuGuide: () -> Unit,
+    onDismissCleaningGuide: () -> Unit,
+    onDismissAccessibilityHelp: () -> Unit,
+    onDismissShizukuOptions: () -> Unit,
     onRequestShizukuPermission: () -> Unit,
     onOpenShizukuApp: () -> Unit,
     onOpenPackageSettingsByName: (String) -> Unit,
@@ -105,6 +114,12 @@ fun DashboardScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onOpenShizukuOptions) {
+                        Icon(
+                            imageVector = Icons.Outlined.Terminal,
+                            contentDescription = "تنظیمات اختیاری Shizuku"
+                        )
+                    }
                     IconButton(
                         onClick = onRescanClick,
                         enabled = !uiState.isScanning
@@ -145,9 +160,11 @@ fun DashboardScreen(
             item(key = "permissions_row") {
                 PermissionStatusRow(
                     hasUsageAccess = uiState.hasUsageAccess,
+                    hasAccessibilityAccess = uiState.hasAccessibilityAccess,
                     shizukuStatus = uiState.shizukuStatus,
                     themeMode = uiState.themeMode,
                     onUsageAccessClick = onOpenUsageAccess,
+                    onAccessibilityClick = onOpenAccessibilityHelp,
                     onShizukuChipClick = onShizukuChipClick
                 )
             }
@@ -257,14 +274,33 @@ fun DashboardScreen(
         )
     }
 
-    uiState.shizukuGuidePackage?.let { targetPkg ->
+    if (uiState.showAccessibilityHelpDialog) {
+        AccessibilityHelpDialog(
+            hasAccessibilityAccess = uiState.hasAccessibilityAccess,
+            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+            onOpenCacheXAppInfo = onOpenCacheXAppInfo,
+            onDismiss = onDismissAccessibilityHelp
+        )
+    }
+
+    uiState.cleaningGuidePackage?.let { targetPkg ->
+        CleaningSetupBottomSheet(
+            targetPackageName = targetPkg,
+            onOpenAccessibilityHelp = onOpenAccessibilityHelp,
+            onOpenShizukuSetup = onOpenShizukuOptions,
+            onOpenAppSettings = onOpenPackageSettingsByName,
+            onDismiss = onDismissCleaningGuide
+        )
+    }
+
+    if (uiState.showShizukuOptionSheet) {
         ShizukuGuideBottomSheet(
             shizukuStatus = uiState.shizukuStatus,
-            targetPackageName = targetPkg,
+            targetPackageName = "",
             onRequestPermission = onRequestShizukuPermission,
             onOpenShizuku = onOpenShizukuApp,
             onOpenAppSettings = onOpenPackageSettingsByName,
-            onDismiss = onDismissShizukuGuide
+            onDismiss = onDismissShizukuOptions
         )
     }
 }

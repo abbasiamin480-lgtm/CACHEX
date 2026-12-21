@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">کش‌ایکس</string>
+    <string name="accessibility_service_label">پاک‌سازی خودکار کش (کش‌ایکس)</string>
+    <string name="accessibility_service_description">اجازه می‌دهد کش‌ایکس تنها دکمه «پاک کردن کش» را در صفحه تنظیمات برنامه‌ها به‌صورت خودکار لمس کند و هرگز اطلاعات یا دیتای برنامه‌ها را حذف نمی‌کند.</string>
 </resources>
